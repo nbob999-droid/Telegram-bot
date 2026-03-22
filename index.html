@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TAP & EARN - Web Bot</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        body { background-color: #0f172a; color: white; font-family: sans-serif; overflow-x: hidden; }
+        .tab-content { display: none; }
+        .active-tab { display: block; }
+        
+        /* Tap Animation */
+        .tap-btn { transition: transform 0.1s; }
+        .tap-btn:active { transform: scale(0.9); }
+        .bounce-img { animation: bounce 2s infinite; }
+        @keyframes bounce { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-10px) scale(1.05); } }
+        
+        /* Floating Text Animation */
+        .float-text { position: absolute; color: #fbbf24; font-weight: bold; pointer-events: none; animation: floatUp 0.8s ease-out forwards; }
+        @keyframes floatUp { 0% { opacity: 1; transform: translateY(0); } 100% { opacity: 0; transform: translateY(-100px); } }
+
+        .nav-bar { background: #1e293b; border-top: 1px solid #334155; position: fixed; bottom: 0; width: 100%; display: flex; justify-content: space-around; padding: 10px 0; }
+        .admin-panel { background: #111827; min-height: 100vh; padding: 20px; display: none; }
+    </style>
+</head>
+<body>
+
+    <div id="app-container">
+        <header class="p-4 flex justify-between items-center bg-slate-800 shadow-lg">
+            <div class="flex items-center gap-2">
+                <img id="user-photo" src="https://via.placeholder.com/40" class="rounded-full w-10 h-10 border-2 border-yellow-500">
+                <div>
+                    <p id="user-name" class="text-sm font-bold">Loading...</p>
+                    <p id="user-level" class="text-xs text-yellow-400">Level 1</p>
+                </div>
+            </div>
+            <div class="text-right">
+                <p class="text-xs text-slate-400">Balance</p>
+                <p class="text-xl font-bold text-yellow-500"><span id="coin-balance">0</span> 🪙</p>
+            </div>
+        </header>
+
+        <main class="p-4 mb-20">
+            
+            <section id="tap-earn" class="tab-content active-tab text-center mt-10">
+                <h2 class="text-2xl font-bold mb-4 text-blue-400">Tap to Mine! ⛏️</h2>
+                <div class="relative inline-block mt-10">
+                    <img src="https://cryptologos.cc/logos/tether-usdt-logo.png" 
+                         id="main-coin" 
+                         class="w-48 h-48 mx-auto bounce-img tap-btn cursor-pointer select-none"
+                         onclick="handleTap(event)">
+                </div>
+                <p class="mt-8 text-slate-400">Every 1000 coins = Level Up!</p>
+            </section>
+
+            <section id="tasks" class="tab-content">
+                <h2 class="text-2xl font-bold mb-4">Available Tasks ✅</h2>
+                <div id="tasks-list" class="space-y-3">
+                    </div>
+                <hr class="my-6 border-slate-700">
+                <div class="bg-slate-800 p-4 rounded-xl">
+                    <h3 class="font-bold mb-2">Refer & Earn 👥</h3>
+                    <p class="text-sm text-slate-400 mb-2">Get 500 coins per referral</p>
+                    <input id="ref-link" type="text" readonly class="w-full bg-slate-900 p-2 rounded text-xs mb-2">
+                    <button onclick="copyRef()" class="bg-blue-600 w-full py-2 rounded font-bold">Copy Link</button>
+                </div>
+            </section>
+
+            <section id="withdrawal" class="tab-content">
+                <h2 class="text-2xl font-bold mb-4">Withdraw USDT 💸</h2>
+                <div class="bg-slate-800 p-4 rounded-xl">
+                    <p class="text-sm mb-4 text-slate-400">Rate: 10,000 Coins = 1 USDT</p>
+                    <input id="wallet-addr" type="text" placeholder="Enter USDT BEP20 Address" class="w-full bg-slate-900 p-3 rounded mb-3 border border-slate-700">
+                    <input id="withdraw-amount" type="number" placeholder="Amount of Coins" class="w-full bg-slate-900 p-3 rounded mb-4 border border-slate-700">
+                    <button onclick="requestWithdraw()" class="bg-green-600 w-full py-3 rounded-xl font-bold hover:bg-green-700">Submit Request</button>
+                </div>
+                <div class="mt-6">
+                    <h3 class="font-bold mb-2">History</h3>
+                    <div id="withdraw-history" class="text-sm space-y-2"></div>
+                </div>
+            </section>
+
+            <section id="profile" class="tab-content">
+                <h2 class="text-2xl font-bold mb-4">My Stats 📊</h2>
+                <div class="bg-slate-800 p-6 rounded-2xl text-center">
+                    <img id="profile-img-lg" src="https://via.placeholder.com/100" class="mx-auto rounded-full w-24 h-24 border-4 border-yellow-500 mb-4">
+                    <h3 id="profile-name-lg" class="text-xl font-bold">---</h3>
+                    <p id="profile-id" class="text-slate-500 mb-4">ID: 00000000</p>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div class="bg-slate-900 p-3 rounded-lg">
+                            <p class="text-xs text-slate-400">Total Coins</p>
+                            <p id="stat-coins" class="text-lg font-bold">0</p>
+                        </div>
+                        <div class="bg-slate-900 p-3 rounded-lg">
+                            <p class="text-xs text-slate-400">Current Level</p>
+                            <p id="stat-level" class="text-lg font-bold">1</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <nav class="nav-bar">
+            <button onclick="showTab('tap-earn')" class="text-center text-slate-400 hover:text-white"><span class="block">⛏️</span><span class="text-[10px]">Tap</span></button>
+            <button onclick="showTab('tasks')" class="text-center text-slate-400 hover:text-white"><span class="block">📋</span><span class="text-[10px]">Tasks</span></button>
+            <button onclick="showTab('withdrawal')" class="text-center text-slate-400 hover:text-white"><span class="block">💰</span><span class="text-[10px]">Wallet</span></button>
+            <button onclick="showTab('profile')" class="text-center text-slate-400 hover:text-white"><span class="block">👤</span><span class="text-[10px]">Profile</span></button>
+        </nav>
+    </div>
+
+    <div id="admin-panel" class="admin-panel">
+        <div class="flex justify-between mb-6">
+            <h1 class="text-2xl font-bold text-red-500">ADMIN DASHBOARD ⚙️</h1>
+            <button onclick="location.reload()" class="bg-slate-700 px-3 py-1 rounded text-xs">Exit</button>
+        </div>
+        
+        <div class="grid grid-cols-2 gap-4 mb-6">
+            <div class="bg-slate-800 p-4 rounded shadow">
+                <p class="text-xs">Total Users</p>
+                <p id="admin-total-users" class="text-xl font-bold">0</p>
+            </div>
+            <div class="bg-slate-800 p-4 rounded shadow">
+                <p class="text-xs">Pending Withdrawals</p>
+                <p id="admin-pending-wd" class="text-xl font-bold">0</p>
+            </div>
+        </div>
+
+        <div class="bg-slate-800 p-4 rounded mb-6">
+            <h3 class="font-bold mb-3">Add New Task</h3>
+            <input id="admin-task-name" type="text" placeholder="Task Name" class="w-full bg-slate-900 p-2 rounded mb-2">
+            <input id="admin-task-link" type="text" placeholder="Task Link" class="w-full bg-slate-900 p-2 rounded mb-2">
+            <input id="admin-task-reward" type="number" placeholder="Reward Coins" class="w-full bg-slate-900 p-2 rounded mb-2">
+            <button onclick="adminAddTask()" class="bg-blue-600 w-full py-2 rounded">Create Task</button>
+        </div>
+
+        <div class="bg-slate-800 p-4 rounded">
+            <h3 class="font-bold mb-3">Withdrawal Requests</h3>
+            <div id="admin-wd-list" class="space-y-2"></div>
+        </div>
+    </div>
+
+    <script>
+        // --- FIREBASE CONFIGURATION ---
+        const firebaseConfig = {
+  apiKey: "AIzaSyCGdkUpsCg2p13imTYQtYpGmn7QCEKgUsA",
+  authDomain: "telegram-bot-b2b8b.firebaseapp.com",
+  projectId: "telegram-bot-b2b8b",
+  storageBucket: "telegram-bot-b2b8b.firebasestorage.app",
+  messagingSenderId: "303764184325",
+  appId: "1:303764184325:web:2b571cb0e378642bc92b6c",
+};
+        // Initialize Firebase
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.firestore();
+
+        // --- GLOBAL VARIABLES ---
+        let userData = {
+            uid: "guest_user", // Default for testing
+            name: "Guest Player",
+            coins: 0,
+            level: 1,
+            photo: "https://via.placeholder.com/100",
+            refCode: ""
+        };
+
+        // --- TELEGRAM INTEGRATION ---
+        const tg = window.Telegram.WebApp;
+        tg.expand();
+
+        function initUser() {
+            if (tg.initDataUnsafe && tg.initDataUnsafe.user) {
+                const u = tg.initDataUnsafe.user;
+                userData.uid = u.id.toString();
+                userData.name = u.first_name + (u.last_name ? " " + u.last_name : "");
+                userData.photo = u.photo_url || userData.photo;
+                userData.refCode = "REF" + u.id;
+            } else {
+                // Check if admin is browsing outside Telegram
+                if (!window.navigator.userAgent.includes("Telegram")) {
+                    console.log("Not in Telegram. Checking for Admin access...");
+                    checkAdminAccess();
+                }
+            }
+            loadData();
+        }
+
+        // --- DATA SYNC (LocalStorage + Firebase) ---
+        async function loadData() {
+            // Try LocalStorage first
+            const local = localStorage.getItem('tap_earn_data_' + userData.uid);
+            if (local) {
+                updateState(JSON.parse(local));
+            }
+
+            // Always sync with Firebase
+            const doc = await db.collection("users").doc(userData.uid).get();
+            if (doc.exists) {
+                const cloudData = doc.data();
+                updateState(cloudData);
+            } else {
+                // New User Creation
+                saveData();
+            }
+            refreshUI();
+            loadTasks();
+            loadHistory();
+        }
+
+        function updateState(data) {
+            userData = { ...userData, ...data };
+            localStorage.setItem('tap_earn_data_' + userData.uid, JSON.stringify(userData));
+        }
+
+        async function saveData() {
+            localStorage.setItem('tap_earn_data_' + userData.uid, JSON.stringify(userData));
+            await db.collection("users").doc(userData.uid).set(userData, { merge: true });
+        }
+
+        // --- GAME LOGIC ---
+        function handleTap(e) {
+            userData.coins += 1;
+            
+            // Level Logic
+            userData.level = Math.floor(userData.coins / 1000) + 1;
+
+            // Floating Animation
+            const x = e.clientX;
+            const y = e.clientY;
+            const float = document.createElement("div");
+            float.className = "float-text";
+            float.style.left = x + "px";
+            float.style.top = y + "px";
+            float.innerText = "+1";
+            document.body.appendChild(float);
+            setTimeout(() => float.remove(), 800);
+
+            refreshUI();
+            // Debounced save (to avoid too many firebase writes)
+            clearTimeout(window.saveTimer);
+            window.saveTimer = setTimeout(saveData, 2000);
+        }
+
+        function refreshUI() {
+            document.getElementById('coin-balance').innerText = userData.coins.toLocaleString();
+            document.getElementById('user-name').innerText = userData.name;
+            document.getElementById('user-level').innerText = "Level " + userData.level;
+            document.getElementById('user-photo').src = userData.photo;
+            document.getElementById('stat-coins').innerText = userData.coins;
+            document.getElementById('stat-level').innerText = userData.level;
+            document.getElementById('profile-name-lg').innerText = userData.name;
+            document.getElementById('profile-id').innerText = "ID: " + userData.uid;
+            document.getElementById('ref-link').value = "https://t.me/YourBotName?start=" + userData.uid;
+        }
+
+        // --- TASKS SYSTEM ---
+        async function loadTasks() {
+            const list = document.getElementById('tasks-list');
+            list.innerHTML = "";
+            const snapshot = await db.collection("tasks").get();
+            snapshot.forEach(doc => {
+                const task = doc.data();
+                const div = document.createElement('div');
+                div.className = "bg-slate-800 p-4 rounded-xl flex justify-between items-center border border-slate-700";
+                div.innerHTML = `
+                    <div>
+                        <p class="font-bold">${task.name}</p>
+                        <p class="text-xs text-yellow-500">+${task.reward} Coins</p>
+                    </div>
+                    <button onclick="doTask('${doc.id}', '${task.link}', ${task.reward})" class="bg-blue-600 px-4 py-1 rounded-full text-sm">Join</button>
+                `;
+                list.appendChild(div);
+            });
+        }
+
+        function doTask(id, link, reward) {
+            window.open(link, '_blank');
+            // Mimic Verify process
+            setTimeout(async () => {
+                if(confirm("Did you complete the task?")) {
+                    userData.coins += reward;
+                    saveData();
+                    refreshUI();
+                    alert("Points Credited!");
+                }
+            }, 2000);
+        }
+
+        // --- WITHDRAWAL ---
+        async function requestWithdraw() {
+            const addr = document.getElementById('wallet-addr').value;
+            const amt = parseInt(document.getElementById('withdraw-amount').value);
+
+            if (amt > userData.coins || amt < 10000) {
+                alert("Minimum 10,000 coins required!");
+                return;
+            }
+
+            const request = {
+                uid: userData.uid,
+                name: userData.name,
+                address: addr,
+                amount: amt,
+                status: "Pending",
+                timestamp: Date.now()
+            };
+
+            await db.collection("withdrawals").add(request);
+            userData.coins -= amt;
+            saveData();
+            refreshUI();
+            alert("Request Submitted!");
+            loadHistory();
+        }
+
+        async function loadHistory() {
+            const histDiv = document.getElementById('withdraw-history');
+            histDiv.innerHTML = "";
+            const snapshot = await db.collection("withdrawals").where("uid", "==", userData.uid).get();
+            snapshot.forEach(doc => {
+                const d = doc.data();
+                histDiv.innerHTML += `<div class="bg-slate-900 p-2 rounded flex justify-between">
+                    <span>${d.amount} Coins</span>
+                    <span class="${d.status=='Pending'?'text-orange-400':'text-green-400'}">${d.status}</span>
+                </div>`;
+            });
+        }
+
+        // --- NAVIGATION ---
+        function showTab(tabId) {
+            document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active-tab'));
+            document.getElementById(tabId).classList.add('active-tab');
+        }
+
+        // --- ADMIN LOGIC ---
+        function checkAdminAccess() {
+            const urlParams = new URLSearchParams(window.location.search);
+            if (urlParams.get('admin') === 'true') {
+                document.getElementById('app-container').style.display = 'none';
+                document.getElementById('admin-panel').style.display = 'block';
+                loadAdminStats();
+            }
+        }
+
+        async function loadAdminStats() {
+            const users = await db.collection("users").get();
+            document.getElementById('admin-total-users').innerText = users.size;
+
+            const wds = await db.collection("withdrawals").where("status", "==", "Pending").get();
+            document.getElementById('admin-pending-wd').innerText = wds.size;
+
+            const list = document.getElementById('admin-wd-list');
+            list.innerHTML = "";
+            wds.forEach(doc => {
+                const d = doc.data();
+                list.innerHTML += `
+                    <div class="bg-slate-900 p-3 rounded text-xs">
+                        <p>User: ${d.name} (${d.amount} coins)</p>
+                        <p class="text-blue-400">${d.address}</p>
+                        <div class="mt-2 flex gap-2">
+                            <button onclick="updateWdStatus('${doc.id}', 'Approved')" class="bg-green-600 px-2 py-1 rounded">Approve</button>
+                            <button onclick="updateWdStatus('${doc.id}', 'Rejected')" class="bg-red-600 px-2 py-1 rounded">Reject</button>
+                        </div>
+                    </div>
+                `;
+            });
+        }
+
+        async function adminAddTask() {
+            const name = document.getElementById('admin-task-name').value;
+            const link = document.getElementById('admin-task-link').value;
+            const reward = parseInt(document.getElementById('admin-task-reward').value);
+
+            await db.collection("tasks").add({ name, link, reward });
+            alert("Task Added!");
+            loadTasks();
+        }
+
+        async function updateWdStatus(id, status) {
+            await db.collection("withdrawals").doc(id).update({ status: status });
+            loadAdminStats();
+        }
+
+        function copyRef() {
+            const copyText = document.getElementById("ref-link");
+            copyText.select();
+            document.execCommand("copy");
+            alert("Referral Link Copied!");
+        }
+
+        // Initialize on start
+        window.onload = initUser;
+
+    </script>
+</body>
+</html>
